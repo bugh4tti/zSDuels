@@ -7,15 +7,17 @@ import net.md_5.bungee.api.chat.hover.content.Text;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
-import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.ExperienceOrb;
+import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
-import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.PlayerInventory;
+import org.bukkit.entity.Projectile;
 import org.bukkit.potion.PotionEffect;
+import org.bukkit.util.BoundingBox;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -68,6 +70,15 @@ public class DuelManager {
         Attribute attr = Registry.ATTRIBUTE.get(NamespacedKey.minecraft("max_health"));
         AttributeInstance ai = attr == null ? null : p.getAttribute(attr);
         return ai == null ? 20.0 : ai.getValue();
+    }
+
+    /** Quita efectos, cura, alimenta y apaga el fuego. */
+    public void resetState(Player p) {
+        for (PotionEffect e : new ArrayList<>(p.getActivePotionEffects())) p.removePotionEffect(e.getType());
+        if (!p.isDead()) p.setHealth(maxHealth(p));
+        p.setFoodLevel(20);
+        p.setFireTicks(0);
+        p.setFallDistance(0f);
     }
 
     // ---------------- Consultas ----------------
@@ -395,29 +406,25 @@ public class DuelManager {
                     });
                 }
             } else if (d.state == Duel.State.FIGHTING) {
-                int max = plugin.getConfig().getInt("settings.max-duel-seconds", 0);
+                // Duración máxima editable en config.yml (settings.max-duel-time). 0 = sin límite.
+                long max = Colors.parseDuration(plugin.getConfig().getString("settings.max-duel-time"),
+                        plugin.getConfig().getLong("settings.max-duel-seconds", 900L));
                 if (max > 0 && d.elapsedSeconds() >= max) endDuel(d, null, false, false);
             }
         }, 0L, 20L);
     }
 
     private void prepare(Player p, KitManager.Kit kit, Location spawn) {
+        // Lo que haya en el cursor o la grilla de crafteo vuelve al inventario real ANTES de guardarlo
         p.closeInventory();
         p.leaveVehicle();
         plugin.getStore().save(p);
-        PlayerInventory inv = p.getInventory();
-        inv.clear();
-        inv.setArmorContents(new ItemStack[4]);
-        inv.setItemInOffHand(new ItemStack(Material.AIR));
-        for (PotionEffect e : new ArrayList<>(p.getActivePotionEffects())) p.removePotionEffect(e.getType());
+        plugin.getStore().wipe(p);
+        resetState(p);
         p.setGameMode(GameMode.SURVIVAL);
         p.setAllowFlight(false);
         p.setFlying(false);
-        p.setHealth(maxHealth(p));
-        p.setFoodLevel(20);
         p.setSaturation(20f);
-        p.setFireTicks(0);
-        p.setFallDistance(0f);
         plugin.getKits().giveKit(p, kit);
         p.teleport(spawn);
     }
@@ -469,6 +476,7 @@ public class DuelManager {
                 if (p != null) finishPlayer(p, d, !disconnect);
             }
             releaseSpectators(d);
+            clearArena(d.arena);
             d.arena.inUse = false;
             duels.remove(d);
             byPlayer.remove(d.p1, d);
@@ -491,19 +499,29 @@ public class DuelManager {
         return r;
     }
 
-    /** Devuelve las cosas reales, borra las del duelo y ejecuta /spawn. */
+    /**
+     * ANTIDUPE: borra TODO lo del duelo y devuelve únicamente el inventario real guardado.
+     * Si no hay guardado (ya se restauró al desconectarse), no se toca nada.
+     */
     private void finishPlayer(Player p, Duel d, boolean prompt) {
-        p.closeInventory();
-        for (PotionEffect e : new ArrayList<>(p.getActivePotionEffects())) p.removePotionEffect(e.getType());
-        p.setFireTicks(0);
-        if (!p.isDead()) p.setHealth(maxHealth(p));
-        p.setFoodLevel(20);
-        p.setFallDistance(0f);
+        UUID id = p.getUniqueId();
+        if (!plugin.getStore().has(id)) return;
+        plugin.getStore().wipe(p);
+        resetState(p);
         plugin.getStore().restore(p);
         plugin.runCommand(p, plugin.getConfig().getString("settings.spawn-command", "spawn"));
         if (prompt) {
-            Player op = Bukkit.getPlayer(d.other(p.getUniqueId()));
+            Player op = Bukkit.getPlayer(d.other(id));
             if (op != null) sendRematchPrompt(p, op.getName());
+        }
+    }
+
+    /** Borra ítems, flechas, proyectiles y orbes del piso de la arena (requiere setpos1/setpos2). */
+    private void clearArena(ArenaManager.Arena a) {
+        if (a == null || !a.hasRegion()) return;
+        BoundingBox box = BoundingBox.of(a.pos1.getBlock(), a.pos2.getBlock()).expand(1.0);
+        for (Entity e : a.pos1.getWorld().getNearbyEntities(box)) {
+            if (e instanceof Item || e instanceof Projectile || e instanceof ExperienceOrb) e.remove();
         }
     }
 
@@ -612,7 +630,16 @@ public class DuelManager {
         requests.removeIf(r -> r.from.equals(id) || r.to.equals(id));
         rematches.remove(id);
         Duel d = byPlayer.get(id);
-        if (d != null && d.state != Duel.State.ENDED) endDuel(d, d.other(id), false, true);
+        if (d != null) {
+            if (d.state != Duel.State.ENDED) endDuel(d, d.other(id), false, true);
+            // ANTIDUPE: el inventario real vuelve YA, antes de que el servidor guarde tus datos.
+            // Al volver a entrar te manda a /spawn.
+            if (plugin.getStore().has(id)) {
+                resetState(p);
+                plugin.getStore().restore(p);
+                plugin.getStore().markPending(id);
+            }
+        }
         stopSpectating(p, false);
         plugin.getKits().finishEdit(p, false);
     }
@@ -627,4 +654,4 @@ public class DuelManager {
     public void shutdown() {
         for (Duel d : new ArrayList<>(duels)) endDuel(d, null, false, false);
     }
-}
+                }
