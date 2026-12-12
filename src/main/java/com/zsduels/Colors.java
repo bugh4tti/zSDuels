@@ -9,6 +9,7 @@ public final class Colors {
 
     // Acepta "#RRGGBB" y "&#RRGGBB"
     private static final Pattern HEX = Pattern.compile("&?#([A-Fa-f0-9]{6})");
+    private static final Pattern DURATION = Pattern.compile("(\\d+)\\s*([hms])");
 
     private Colors() {}
 
@@ -26,4 +27,34 @@ public final class Colors {
     public static String strip(String text) {
         return ChatColor.stripColor(color(text));
     }
-}
+
+    /** Acepta "15m", "90s", "1h", "1h30m" o un número (segundos). Devuelve segundos. */
+    public static long parseDuration(String text, long defSeconds) {
+        if (text == null || text.trim().isEmpty()) return defSeconds;
+        String t = text.trim().toLowerCase();
+        try {
+            if (t.matches("\\d+")) return Long.parseLong(t);
+            Matcher m = DURATION.matcher(t);
+            long total = 0;
+            boolean found = false;
+            while (m.find()) {
+                found = true;
+                long n = Long.parseLong(m.group(1));
+                switch (m.group(2)) {
+                    case "h":
+                        total += n * 3600;
+                        break;
+                    case "m":
+                        total += n * 60;
+                        break;
+                    default:
+                        total += n;
+                        break;
+                }
+            }
+            return found ? total : defSeconds;
+        } catch (NumberFormatException e) {
+            return defSeconds;
+        }
+    }
+                        }
