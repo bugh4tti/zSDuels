@@ -4,6 +4,8 @@ import org.bukkit.GameMode;
 import org.bukkit.Material;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
+import org.bukkit.event.inventory.InventoryType;
+import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
 
@@ -30,8 +32,27 @@ public class InventoryStore {
         return new File(dir, id + ".yml");
     }
 
+    private File pending(UUID id) {
+        return new File(dir, id + ".pending");
+    }
+
     public boolean has(UUID id) {
         return file(id).exists();
+    }
+
+    /** Marca que el jugador debe ir a /spawn la próxima vez que entre (se desconectó en pleno duelo). */
+    public void markPending(UUID id) {
+        try {
+            pending(id).createNewFile();
+        } catch (IOException ignored) {
+        }
+    }
+
+    public boolean consumePending(UUID id) {
+        File f = pending(id);
+        if (!f.exists()) return false;
+        f.delete();
+        return true;
     }
 
     /** No sobrescribe un guardado pendiente (por ejemplo, de un crash). */
@@ -52,18 +73,28 @@ public class InventoryStore {
         }
     }
 
-    /** Limpia el inventario actual y devuelve el guardado (vacío si no había nada guardado). */
-    public boolean restore(Player p) {
+    /** Borra TODO: cursor, grilla de crafteo, inventario, armadura y mano secundaria. */
+    public void wipe(Player p) {
+        p.setItemOnCursor(null);
+        Inventory top = p.getOpenInventory().getTopInventory();
+        if (top.getType() == InventoryType.CRAFTING) top.clear();
+        p.closeInventory();
         PlayerInventory inv = p.getInventory();
         inv.clear();
         inv.setArmorContents(new ItemStack[4]);
         inv.setItemInOffHand(new ItemStack(Material.AIR));
+    }
+
+    /**
+     * Borra todo lo actual y devuelve el inventario guardado.
+     * Si NO hay guardado, no toca el inventario (evita borrar cosas reales por error).
+     */
+    public boolean restore(Player p) {
         File f = file(p.getUniqueId());
-        if (!f.exists()) {
-            p.updateInventory();
-            return false;
-        }
+        if (!f.exists()) return false;
+        wipe(p);
         YamlConfiguration cfg = YamlConfiguration.loadConfiguration(f);
+        PlayerInventory inv = p.getInventory();
         inv.setStorageContents(toArray(cfg.getList("storage"), 36));
         inv.setArmorContents(toArray(cfg.getList("armor"), 4));
         ItemStack off = cfg.getItemStack("offhand");
