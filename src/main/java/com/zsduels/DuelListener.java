@@ -17,12 +17,18 @@ import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityPickupItemEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.entity.ProjectileLaunchEvent;
+import org.bukkit.event.inventory.InventoryOpenEvent;
+import org.bukkit.event.player.PlayerArmorStandManipulateEvent;
+import org.bukkit.event.player.PlayerBucketEmptyEvent;
+import org.bukkit.event.player.PlayerBucketFillEvent;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
+import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
+import org.bukkit.inventory.InventoryHolder;
 
 import java.util.HashMap;
 import java.util.List;
@@ -42,6 +48,10 @@ public class DuelListener implements Listener {
         return plugin.getDuels();
     }
 
+    private boolean inDuel(Player p) {
+        return duels().inDuel(p.getUniqueId());
+    }
+
     private Player attacker(EntityDamageByEntityEvent e) {
         Entity d = e.getDamager();
         if (d instanceof Projectile pr && pr.getShooter() instanceof Player sp) return sp;
@@ -55,11 +65,19 @@ public class DuelListener implements Listener {
         Player p = e.getPlayer();
         plugin.getStats().get(p);
         UUID id = p.getUniqueId();
+
+        // Se desconectó en pleno duelo: su inventario real ya se restauró al salir
+        boolean toSpawn = plugin.getStore().consumePending(id);
+
+        // Crash o cierre inesperado: se borra TODO lo del duelo y vuelve lo guardado, de inmediato
         if (plugin.getStore().has(id) && !duels().inDuel(id) && !plugin.getKits().isEditing(id)) {
+            duels().resetState(p);
+            plugin.getStore().restore(p);
+            toSpawn = true;
+        }
+        if (toSpawn) {
             Bukkit.getScheduler().runTaskLater(plugin, () -> {
-                if (!p.isOnline() || duels().inDuel(id)) return;
-                plugin.getStore().restore(p);
-                plugin.runCommand(p, plugin.getConfig().getString("settings.spawn-command", "spawn"));
+                if (p.isOnline()) plugin.runCommand(p, plugin.getConfig().getString("settings.spawn-command", "spawn"));
             }, 5L);
         }
     }
@@ -112,7 +130,7 @@ public class DuelListener implements Listener {
         duels().markCombat(att.getUniqueId(), v.getUniqueId());
     }
 
-    /** Respaldo: si por algún motivo el jugador muere dentro del duelo, no cuenta ni dropea nada. */
+    /** Respaldo: si por algún motivo el jugador muere dentro del duelo, no dropea nada ni conserva nada. */
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onDeath(PlayerDeathEvent e) {
         Player p = e.getEntity();
@@ -182,7 +200,7 @@ public class DuelListener implements Listener {
     public void onLaunch(ProjectileLaunchEvent e) {
         if (!(e.getEntity() instanceof EnderPearl)) return;
         if (!plugin.getConfig().getBoolean("settings.disable-ender-pearls", true)) return;
-        if (e.getEntity().getShooter() instanceof Player p && duels().inDuel(p.getUniqueId())) {
+        if (e.getEntity().getShooter() instanceof Player p && inDuel(p)) {
             e.setCancelled(true);
             plugin.send(p, "pearl-blocked");
         }
@@ -190,7 +208,7 @@ public class DuelListener implements Listener {
 
     @EventHandler(ignoreCancelled = true)
     public void onTeleport(PlayerTeleportEvent e) {
-        if (!duels().inDuel(e.getPlayer().getUniqueId())) return;
+        if (!inDuel(e.getPlayer())) return;
         PlayerTeleportEvent.TeleportCause c = e.getCause();
         if (c == PlayerTeleportEvent.TeleportCause.ENDER_PEARL || c == PlayerTeleportEvent.TeleportCause.CHORUS_FRUIT) {
             e.setCancelled(true);
@@ -199,26 +217,54 @@ public class DuelListener implements Listener {
 
     @EventHandler(ignoreCancelled = true)
     public void onBreak(BlockBreakEvent e) {
-        if (!plugin.getConfig().getBoolean("settings.block-break-place", false)
-                && duels().inDuel(e.getPlayer().getUniqueId())) e.setCancelled(true);
+        if (!plugin.getConfig().getBoolean("settings.block-break-place", false) && inDuel(e.getPlayer())) e.setCancelled(true);
     }
 
     @EventHandler(ignoreCancelled = true)
     public void onPlace(BlockPlaceEvent e) {
-        if (!plugin.getConfig().getBoolean("settings.block-break-place", false)
-                && duels().inDuel(e.getPlayer().getUniqueId())) e.setCancelled(true);
+        if (!plugin.getConfig().getBoolean("settings.block-break-place", false) && inDuel(e.getPlayer())) e.setCancelled(true);
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onBucketEmpty(PlayerBucketEmptyEvent e) {
+        if (!plugin.getConfig().getBoolean("settings.block-break-place", false) && inDuel(e.getPlayer())) e.setCancelled(true);
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onBucketFill(PlayerBucketFillEvent e) {
+        if (!plugin.getConfig().getBoolean("settings.block-break-place", false) && inDuel(e.getPlayer())) e.setCancelled(true);
     }
 
     @EventHandler(ignoreCancelled = true)
     public void onDrop(PlayerDropItemEvent e) {
-        if (plugin.getConfig().getBoolean("settings.disable-item-drop", true)
-                && duels().inDuel(e.getPlayer().getUniqueId())) e.setCancelled(true);
+        if (plugin.getConfig().getBoolean("settings.disable-item-drop", true) && inDuel(e.getPlayer())) e.setCancelled(true);
     }
 
     @EventHandler(ignoreCancelled = true)
     public void onPickup(EntityPickupItemEvent e) {
         if (e.getEntity() instanceof Player p
                 && plugin.getConfig().getBoolean("settings.disable-item-pickup", true)
-                && duels().inDuel(p.getUniqueId())) e.setCancelled(true);
+                && inDuel(p)) e.setCancelled(true);
     }
-          }
+
+    // ---------------- ANTIDUPE: no se puede guardar nada del kit afuera ----------------
+
+    /** Cofres, enderchest, mesas, hornos, aldeanos, etc. Solo se permiten los menús del plugin. */
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onInventoryOpen(InventoryOpenEvent e) {
+        if (!(e.getPlayer() instanceof Player p) || !inDuel(p)) return;
+        InventoryHolder holder = e.getInventory().getHolder();
+        if (holder instanceof MenuManager.MenuHolder || holder instanceof MenuManager.EditorHolder) return;
+        e.setCancelled(true);
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onInteractEntity(PlayerInteractEntityEvent e) {
+        if (inDuel(e.getPlayer())) e.setCancelled(true);
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onArmorStand(PlayerArmorStandManipulateEvent e) {
+        if (inDuel(e.getPlayer())) e.setCancelled(true);
+    }
+                                 }
