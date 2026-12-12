@@ -9,6 +9,15 @@
 #  Placeholders: %player% %wins% %losses% %kills% %winrate% %streak%
 #   %best_streak% %gems% %state% %queue_size% %live_duels%
 #  Cabezas: material PLAYER_HEAD + skull-owner: "%player%"
+#
+#  Decoración de cada menú:
+#   filler: rellena TODOS los slots vacíos con un ítem
+#   sides:  pone cristales en los costados
+#     enabled: true/false
+#     material: GRAY_STAINED_GLASS_PANE (o BLACK_STAINED_GLASS_PANE, etc.)
+#     name: " "
+#     columns: [1, 9]   (1 = columna izquierda ... 9 = columna derecha)
+#              [1, 2, 8, 9] = borde doble
 # ============================================================
 
 menus:
@@ -21,6 +30,11 @@ menus:
       enabled: false
       material: GRAY_STAINED_GLASS_PANE
       name: " "
+    sides:
+      enabled: true
+      material: GRAY_STAINED_GLASS_PANE
+      name: " "
+      columns: [1, 9]
     items:
       profile:
         slot: 4
@@ -156,7 +170,7 @@ menus:
           - "&e▪ ¡Click para entrar a la cola!"
         action: RANDOM
       toggle:
-        slot: 36
+        slot: 38
         material: SLIME_BALL
         name: "&8| &fDuelos &8▸ #55FF55Activar/Desactivar"
         lore:
@@ -186,6 +200,11 @@ menus:
       enabled: false
       material: GRAY_STAINED_GLASS_PANE
       name: " "
+    sides:
+      enabled: true
+      material: GRAY_STAINED_GLASS_PANE
+      name: " "
+      columns: [1, 9]
     # Los kits de kits.yml se colocan en estos slots, en orden
     kit-slots: [10, 11, 12, 13, 14, 15, 16, 19, 20, 21, 22, 23, 24, 25]
     kit-item:
@@ -214,6 +233,11 @@ menus:
       enabled: false
       material: GRAY_STAINED_GLASS_PANE
       name: " "
+    sides:
+      enabled: true
+      material: GRAY_STAINED_GLASS_PANE
+      name: " "
+      columns: [1, 9]
     # Un slot por puesto (puesto 1 = primer slot)
     player-slots: [11, 12, 13, 14, 15]
     entry:
@@ -243,6 +267,11 @@ menus:
       enabled: false
       material: GRAY_STAINED_GLASS_PANE
       name: " "
+    sides:
+      enabled: true
+      material: GRAY_STAINED_GLASS_PANE
+      name: " "
+      columns: [1, 9]
     duel-slots: [10, 11, 12, 13, 14, 15, 16, 19, 20, 21, 22, 23, 24, 25, 28, 29, 30, 31, 32, 33, 34]
     duel-item:
       material: PLAYER_HEAD
@@ -270,10 +299,16 @@ menus:
   shop:
     title: "#55FF55✦ &fTienda &8▸ #55FF55Gemas"
     size: 45
+    # Este menú ya viene con todo relleno (filler). Los costados (sides) quedan apagados.
     filler:
       enabled: true
       material: GRAY_STAINED_GLASS_PANE
       name: " "
+    sides:
+      enabled: false
+      material: GRAY_STAINED_GLASS_PANE
+      name: " "
+      columns: [1, 9]
     items:
       gems:
         slot: 4
