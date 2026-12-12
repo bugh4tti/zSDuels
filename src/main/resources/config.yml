@@ -10,8 +10,11 @@ settings:
   # Los duelos empiezan activados para los jugadores nuevos
   enabled-by-default: true
   countdown-seconds: 5
-  # Si el duelo pasa de este tiempo, termina en empate (0 = sin limite)
-  max-duel-seconds: 600
+  # Duración máxima del duelo. Formatos: 15m, 90s, 1h30m o segundos (0 = sin límite).
+  # Si se acaba el tiempo, el duelo termina en empate.
+  max-duel-time: "15m"
+  # Segundos entre que termina el duelo y te devuelve tus cosas + /spawn (20 ticks = 1s)
+  end-delay-ticks: 40
   request-expire-seconds: 30
   rematch-expire-seconds: 30
   # No puedes retar si recibiste/diste daño PvP hace menos de X segundos
@@ -37,6 +40,7 @@ settings:
     - duel
     - duels
     - zsduels
+  # Comandos que SI funcionan durante un duelo (sin /)
 
 top:
   # Cantidad de puestos para los placeholders de hologramas
