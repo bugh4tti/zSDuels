@@ -129,12 +129,13 @@ public class MenuManager implements Listener {
         Inventory inv = Bukkit.createInventory(h, normalizeSize(m.getInt("size", 45)), ph(p, m.getString("title", "Menu"), null));
         h.inv = inv;
         fill(inv, m.getConfigurationSection("filler"));
+        applySides(inv, m.getConfigurationSection("sides"));
         return h;
     }
 
     private ItemStack fillerItem(ConfigurationSection f) {
         Material mat = Material.matchMaterial(f.getString("material", "GRAY_STAINED_GLASS_PANE"));
-        if (mat == null) mat = Material.GRAY_STAINED_GLASS_PANE;
+        if (mat == null || mat.isAir()) mat = Material.GRAY_STAINED_GLASS_PANE;
         ItemStack it = new ItemStack(mat);
         ItemMeta meta = it.getItemMeta();
         if (meta != null) {
@@ -148,6 +149,21 @@ public class MenuManager implements Listener {
         if (f == null || !f.getBoolean("enabled")) return;
         ItemStack it = fillerItem(f);
         for (int i = 0; i < inv.getSize(); i++) inv.setItem(i, it.clone());
+    }
+
+    /** Cristales en los costados: columnas 1 (izquierda) a 9 (derecha), editables en menu.yml. */
+    private void applySides(Inventory inv, ConfigurationSection s) {
+        if (s == null || !s.getBoolean("enabled")) return;
+        ItemStack it = fillerItem(s);
+        List<Integer> cols = s.getIntegerList("columns");
+        if (cols.isEmpty()) cols = List.of(1, 9);
+        int rows = inv.getSize() / 9;
+        for (int r = 0; r < rows; r++) {
+            for (int c : cols) {
+                if (c < 1 || c > 9) continue;
+                inv.setItem(r * 9 + (c - 1), it.clone());
+            }
+        }
     }
 
     private void addItems(MenuHolder h, ConfigurationSection items, Player p, Map<String, String> extra) {
@@ -459,4 +475,4 @@ public class MenuManager implements Listener {
             plugin.sound(p, "error");
         }
     }
-              }
+                }
